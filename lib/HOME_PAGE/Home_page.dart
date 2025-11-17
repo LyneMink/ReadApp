@@ -6,12 +6,9 @@ class Home_page extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        //couleur de la page
+      //couleur de la page
       backgroundColor: const Color(0xFFC5C6CA), // Gris clair
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFC5C6CA),
-        elevation: 0,
-      ),
+      appBar: AppBar(backgroundColor: const Color(0xFFC5C6CA), elevation: 0),
       body: Center(
         //padding horizontal
         child: Padding(
@@ -44,7 +41,7 @@ class Home_page extends StatelessWidget {
                           // Fallback si l'image n'existe pas
                           return const Icon(
                             Icons.picture_in_picture,
-                            size: 120,
+                            size: 150,
                             color: Color(0xFFE67E22),
                           );
                         },
@@ -53,15 +50,15 @@ class Home_page extends StatelessWidget {
                   ),
                 ),
               ),
-              
+
               const SizedBox(height: 32),
-              
+
               // Texte
               const Text(
                 'POUR UNE MEILLEURE LECTURE DE VOS PDF',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFFE67E22), // Orange
+                  color: Color.fromARGB(255, 185, 91, 8), // Orange
                   fontSize: 16,
                   fontWeight: FontWeight.w500,
                   fontFamily: 'Roboto',

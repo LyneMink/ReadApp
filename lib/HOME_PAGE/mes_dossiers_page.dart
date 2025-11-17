@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:app_lecture/services/folder_service.dart';
+import 'package:app_lecture/models/folder.dart';
 
 class MesDossiersPage extends StatefulWidget {
   const MesDossiersPage({Key? key}) : super(key: key);
@@ -10,6 +12,8 @@ class MesDossiersPage extends StatefulWidget {
 class _MesDossiersPageState extends State<MesDossiersPage> with SingleTickerProviderStateMixin {
   // Contrôleur pour le champ de texte
   final TextEditingController _nomDossierController = TextEditingController();
+  final FolderService _folderService = FolderService();
+  List<FolderModel> _folders = [];
   
   // Contrôleur d'animation pour l'apparition du rectangle
   late AnimationController _animationController;
@@ -48,6 +52,8 @@ class _MesDossiersPageState extends State<MesDossiersPage> with SingleTickerProv
         _animationController.forward();
       }
     });
+
+    _loadFolders();
   }
 
   @override
@@ -83,13 +89,22 @@ class _MesDossiersPageState extends State<MesDossiersPage> with SingleTickerProv
       ),
       
       // Corps de la page
-      body: Center(
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: SlideTransition(
-            position: _slideAnimation,
-            child: _buildCreationCard(),
-          ),
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        child: Column(
+          children: [
+            FadeTransition(
+              opacity: _fadeAnimation,
+              child: SlideTransition(
+                position: _slideAnimation,
+                child: _buildCreationCard(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: _buildFoldersList(),
+            ),
+          ],
         ),
       ),
     );
@@ -214,23 +229,7 @@ class _MesDossiersPageState extends State<MesDossiersPage> with SingleTickerProv
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                // TODO: Logique de création du dossier
-                final nomDossier = _nomDossierController.text.trim();
-                if (nomDossier.isNotEmpty) {
-                  print('Création du dossier : $nomDossier');
-                  // Retour à la page précédente
-                  Navigator.pop(context);
-                } else {
-                  // Afficher un message d'erreur
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Veuillez entrer un nom de dossier'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              },
+              onPressed: _createFolder,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFFA726),
                 foregroundColor: Colors.white,
@@ -252,5 +251,72 @@ class _MesDossiersPageState extends State<MesDossiersPage> with SingleTickerProv
         ],
       ),
     );
+  }
+
+  Widget _buildFoldersList() {
+    if (_folders.isEmpty) {
+      return const Center(
+        child: Text(
+          'Aucun dossier créé',
+          style: TextStyle(color: Color(0xFF999999)),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: _folders.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final folder = _folders[index];
+        return ListTile(
+          leading: const Icon(Icons.folder, color: Color(0xFFFFA726)),
+          title: Text(folder.name,
+              style: const TextStyle(color: Color(0xFF333333))),
+          subtitle: Text(
+            folder.dateCreated.toLocal().toString().split('.').first,
+            style: const TextStyle(color: Color(0xFF999999), fontSize: 12),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {},
+        );
+      },
+    );
+  }
+
+  Future<void> _loadFolders() async {
+    final folders = await _folderService.getAllFolders();
+    if (!mounted) return;
+    setState(() {
+      _folders = folders;
+    });
+  }
+
+  Future<void> _createFolder() async {
+    final nomDossier = _nomDossierController.text.trim();
+    if (nomDossier.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Veuillez entrer un nom de dossier'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final created = await _folderService.createFolder(nomDossier);
+    if (created != null) {
+      _nomDossierController.clear();
+      // Retourner à la page précédente et signaler que la création a réussi
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } else {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Erreur lors de la création du dossier'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 }

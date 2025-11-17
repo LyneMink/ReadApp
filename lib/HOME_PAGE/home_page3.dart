@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:file_picker/file_picker.dart';
+import 'dart:io';
+import '../services/document_service.dart';
+import '../models/document.dart';
+import 'document_viewer_page.dart';
 import 'mes_dossiers_page.dart';
+import '../services/folder_service.dart';
+import '../models/folder.dart';
 //import 'home_page2.dart';
 
 class HomePage3 extends StatefulWidget {
@@ -11,116 +17,246 @@ class HomePage3 extends StatefulWidget {
   State<HomePage3> createState() => _HomePage3State();
 }
 
-class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMixin {
+class _HomePage3State extends State<HomePage3>
+    with SingleTickerProviderStateMixin {
   // Contrôleur d'animation pour l'AppBar
-  late AnimationController _animationController;
-  late Animation<Offset> _slideAnimation;
-  late Animation<double> _fadeAnimation;
-  
-  // Index du segment sélectionné (0: Mes fichiers, 1: Recent, 2: Mes dossiers)
+  late final AnimationController _appBarController;
+  late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _fadeAnimation;
+
+  // État de sélection
   int _selectedSegmentIndex = 0;
-  
-  // Index de l'icône sélectionnée dans la bottom nav bar (0: Document, 1: Folder, 2: Settings)
   int _selectedBottomNavIndex = 0;
+
+  // Documents et service
+  final DocumentService _documentService = DocumentService();
+  List<DocumentModel> _documents = [];
+  bool _isLoadingDocs = false;
+
+  // Dossiers et service
+  final FolderService _folderService = FolderService();
+  List<FolderModel> _folders = [];
+  bool _isLoadingFolders = false;
 
   @override
   void initState() {
     super.initState();
-    
-    // Initialisation du contrôleur d'animation
-    _animationController = AnimationController(
+
+    // Animations d'entête
+    _appBarController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 500),
     );
-
-    // Animation de slide pour l'AppBar (gauche vers droite)
     _slideAnimation = Tween<Offset>(
-      begin: const Offset(-1.0, 0.0), // Commence hors écran à gauche
+      begin: const Offset(0, -0.2),
       end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeOutCubic,
-    ));
-
-    // Animation de fade pour rendre la transition plus douce
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(
-      parent: _animationController,
+    ).animate(
+      CurvedAnimation(parent: _appBarController, curve: Curves.easeOut),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _appBarController,
       curve: Curves.easeIn,
-    ));
+    );
+    _appBarController.forward();
 
-    // Démarrer l'animation après un court délai
-    Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        _animationController.forward();
-      }
-    });
+    // Charger les documents au démarrage
+    _loadDocuments();
+    _loadFolders();
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _appBarController.dispose();
     super.dispose();
   }
 
-  // Gestion du changement de segment
+  Future<void> _loadDocuments() async {
+    setState(() => _isLoadingDocs = true);
+    final docs = await _documentService.getAllDocuments();
+    if (!mounted) return;
+    setState(() {
+      _documents = docs..sort((a, b) => b.dateAdded.compareTo(a.dateAdded));
+      _isLoadingDocs = false;
+    });
+  }
+
+  Future<void> _loadFolders() async {
+    setState(() => _isLoadingFolders = true);
+    final items = await _folderService.getAllFolders();
+    if (!mounted) return;
+    setState(() {
+      _folders = items;
+      _isLoadingFolders = false;
+    });
+  }
+
+  Future<void> _onAddPressed() async {
+    // Sélection d'un fichier (image ou pdf)
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    final picked = result.files.first;
+    final path = picked.path;
+    if (path == null) return;
+
+    final saved = await _documentService.saveDocument(File(path), picked.name);
+    if (saved != null) {
+      await _loadDocuments();
+    }
+  }
+
   void _onSegmentChanged(int index) {
     setState(() {
       _selectedSegmentIndex = index;
     });
   }
 
-  // Ouvre le sélecteur de fichiers pour PDF et images
-  Future<void> _onAddPressed() async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
-        allowMultiple: false,
-        withData: false,
-      );
-
-      if (!mounted) return;
-
-      // Si l'utilisateur annule, rien ne se passe
-      if (result == null) {
-        return;
-      }
-
-      final file = result.files.single;
-      final fileName = file.name;
-
-      // Affiche une confirmation
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Fichier sélectionné: $fileName')),
-      );
-      // Log console
-      // ignore: avoid_print
-      print('Fichier sélectionné: $fileName - chemin: ${file.path}');
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur lors de la sélection du fichier')),
-      );
-      // ignore: avoid_print
-      print('Erreur FilePicker: $e');
-    }
-  }
-
-  // Obtenir le texte à afficher selon le segment sélectionné
   String _getEmptyStateText() {
     switch (_selectedSegmentIndex) {
       case 0:
-        return 'Aucun document importé';
+        return "Aucun fichier pour l'instant. Ajoutez-en avec le +";
       case 1:
-        return 'Aucun document récent';
+        return "Aucun élément récent.";
       case 2:
-        return 'Aucun dossier créé';
+        return "Aucun dossier pour l'instant.";
       default:
-        return 'Aucun document importé';
+        return "";
     }
+  }
+
+  Widget _buildFilesGrid() {
+    return GridView.builder(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.82,
+      ),
+      itemCount: _documents.length,
+      itemBuilder: (context, index) {
+        final doc = _documents[index];
+        final isPdf = doc.type == 'pdf';
+        return InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DocumentViewerPage(document: doc),
+              ),
+            );
+          },
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(12),
+                      topRight: Radius.circular(12),
+                    ),
+                    child:
+                        isPdf
+                            ? Container(
+                              color: const Color(0xFFF4F4F4),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.picture_as_pdf,
+                                  color: Colors.red,
+                                  size: 64,
+                                ),
+                              ),
+                            )
+                            : Image.file(
+                              File(doc.path),
+                              fit: BoxFit.cover,
+                              errorBuilder:
+                                  (context, error, stackTrace) => Container(
+                                    color: const Color(0xFFF4F4F4),
+                                    child: const Center(
+                                      child: Icon(
+                                        Icons.broken_image,
+                                        color: Colors.grey,
+                                        size: 48,
+                                      ),
+                                    ),
+                                  ),
+                            ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.only(
+                      bottomLeft: Radius.circular(12),
+                      bottomRight: Radius.circular(12),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        doc.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        doc.formattedSize,
+                        style: TextStyle(
+                          color: Colors.black.withOpacity(0.5),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFoldersList() {
+    return ListView.separated(
+      itemCount: _folders.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final folder = _folders[index];
+        return ListTile(
+          leading: const Icon(Icons.folder, color: Color(0xFFE67E22)),
+          title: Text(
+            folder.name,
+            style: const TextStyle(color: Color(0xFF333333), fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            folder.dateCreated.toLocal().toString().split('.').first,
+            style: const TextStyle(color: Color(0xFF999999), fontSize: 12),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {},
+        );
+      },
+    );
   }
 
   // ==================== CONSTRUCTION DE L'APPBAR ====================
@@ -146,7 +282,10 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
             children: [
               // Première ligne : Logo et icône de recherche
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16.0,
+                  vertical: 10.0,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -175,26 +314,30 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                         ),
                       ),
                     ),
-                    
+
                     // Icône de recherche à droite
-                    IconButton(
-                      icon: const Icon(
-                        Icons.search,
-                        color: Color(0xFF333333),
-                        size: 28,
-                      ),
-                      onPressed: () {
-                        // Action de recherche à implémenter
-                        print('Recherche cliquée');
-                      },
-                    ),
+                    // IconButton(
+                    //   icon: const Icon(
+                    //     Icons.search,
+                    //     color: Color(0xFF333333),
+                    //     size: 28,
+                    //   ),
+                    //   onPressed: () {
+                    //     // Action de recherche à implémenter
+                    //     print('Recherche cliquée');
+                    //   },
+                    // ),
                   ],
                 ),
               ),
-              
+
               // Deuxième ligne : Contrôle segmenté intégré dans l'AppBar
               Padding(
-                padding: const EdgeInsets.only(left: 16.0, right: 16.0, bottom: 0.0),
+                padding: const EdgeInsets.only(
+                  left: 16.0,
+                  right: 16.0,
+                  bottom: 0.0,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -204,14 +347,14 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                       index: 0,
                       isSelected: _selectedSegmentIndex == 0,
                     ),
-                    
+
                     // Segment 2 : Recent
                     _buildSegmentItem(
                       label: 'Recent',
                       index: 1,
                       isSelected: _selectedSegmentIndex == 1,
                     ),
-                    
+
                     // Segment 3 : Mes dossiers
                     _buildSegmentItem(
                       label: 'Mes dossiers',
@@ -246,14 +389,14 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
             style: TextStyle(
               fontSize: 16,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-              color: isSelected
-                  ? const Color(0xFFE67E22) // Orange si sélectionné
-                  : Colors.black.withOpacity(0.45), // Noir avec opacité 45%
+              color:
+                  isSelected
+                      ? const Color(0xFFE67E22) // Orange si sélectionné
+                      : Colors.black.withOpacity(0.45), // Noir avec opacité 45%
             ),
           ),
-          
+
           const SizedBox(height: 0), // Espace réduit entre le texte et la barre
-          
           // Barre indicatrice sous le label
           AnimatedContainer(
             duration: const Duration(milliseconds: 300),
@@ -272,6 +415,33 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
 
   // ==================== CONSTRUCTION DU BODY ====================
   Widget _buildBody() {
+    final isMesFichiers = _selectedSegmentIndex == 0;
+    final isMesDossiers = _selectedSegmentIndex == 2;
+
+    if (isMesFichiers) {
+      if (_isLoadingDocs) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (_documents.isNotEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+          child: _buildFilesGrid(),
+        );
+      }
+    }
+
+    if (isMesDossiers) {
+      if (_isLoadingFolders) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (_folders.isNotEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
+          child: _buildFoldersList(),
+        );
+      }
+    }
+
     return Container(
       // Fond blanc pour le corps de la page
       color: const Color(0xFFFFFFFF),
@@ -287,8 +457,12 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                 child: Container(
                   constraints: BoxConstraints(
                     // L'image s'adapte à la taille de l'écran
-                    maxHeight: MediaQuery.of(context).size.height * 0.85, // Max 25% de la hauteur
-                    maxWidth: MediaQuery.of(context).size.width * 0.95, // Max 50% de la largeur
+                    maxHeight:
+                        MediaQuery.of(context).size.height *
+                        0.85, // Max 25% de la hauteur
+                    maxWidth:
+                        MediaQuery.of(context).size.width *
+                        0.95, // Max 50% de la largeur
                   ),
                   child: Image.asset(
                     'assets/document.png',
@@ -304,10 +478,10 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                   ),
                 ),
               ),
-              
+
               // Espacement entre l'image et le texte
               const SizedBox(height: 12),
-              
+
               // Texte dynamique selon le segment sélectionné
               // Le texte change automatiquement quand on clique sur un segment
               Text(
@@ -334,9 +508,11 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
     String? badge,
   }) {
     final bool isSelected = _selectedBottomNavIndex == index;
-    final Color iconColor = isSelected ? const Color(0xFFE67E22) : const Color(0xFF999999);
-    final Color badgeColor = isSelected ? const Color(0xFFE67E22) : const Color(0xFF666666);
-    
+    final Color iconColor =
+        isSelected ? const Color(0xFFE67E22) : const Color(0xFF999999);
+    final Color badgeColor =
+        isSelected ? const Color(0xFFE67E22) : const Color(0xFF666666);
+
     return InkWell(
       onTap: onPressed,
       borderRadius: BorderRadius.circular(12),
@@ -357,14 +533,17 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
               color: iconColor,
               size: 28, // Taille uniforme pour toutes les icônes
             ),
-            
+
             // Badge "NEW" en haut à droite
             if (badge != null)
               Positioned(
                 right: -4,
                 top: -4,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
                   decoration: BoxDecoration(
                     color: badgeColor,
                     borderRadius: BorderRadius.circular(3),
@@ -415,16 +594,17 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
           color: const Color.fromARGB(255, 255, 255, 255),
           elevation: 0,
           shape: const CircularNotchedRectangle(),
-          notchMargin: 5.0, 
+          notchMargin: 5.0,
           child: Container(
-            height: 65, 
+            height: 65,
             //crossAxisAlignment: CrossAxisAlignment.center,
             //mainAxisAlignment: MainAxisAlignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
-             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-             //mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center, // Centre verticalement
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              //mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment:
+                  CrossAxisAlignment.center, // Centre verticalement
               children: [
                 // Icône 1 - Document → Mes fichiers
                 _buildBottomNavItem(
@@ -438,30 +618,39 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                     print('Documents cliqué - Renvoi vers Mes fichiers');
                   },
                 ),
-                
+
                 // Icône 2 - Nouveau dossier avec badge "NEW"
                 _buildBottomNavItem(
                   icon: Icons.folder,
                   index: 1,
                   //badge: 'NEW',
-                  onPressed: () {
+                  onPressed: () async {
                     setState(() {
                       _selectedBottomNavIndex = 1;
                       _selectedSegmentIndex = 2;
                     });
                     // Navigation vers la page "Mes Dossiers" avec animation slide
-                    Navigator.push(
+                    final created = await Navigator.push(
                       context,
                       PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => const MesDossiersPage(),
-                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                        pageBuilder: (context, animation, secondaryAnimation) =>
+                            const MesDossiersPage(),
+                        transitionsBuilder: (
+                          context,
+                          animation,
+                          secondaryAnimation,
+                          child,
+                        ) {
                           const begin = Offset(1.0, 0.0); // Slide depuis la droite
                           const end = Offset.zero;
                           const curve = Curves.easeInOut;
-                          
-                          var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
+
+                          var tween = Tween(
+                            begin: begin,
+                            end: end,
+                          ).chain(CurveTween(curve: curve));
                           var offsetAnimation = animation.drive(tween);
-                          
+
                           return SlideTransition(
                             position: offsetAnimation,
                             child: child,
@@ -470,26 +659,33 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
                         transitionDuration: const Duration(milliseconds: 400),
                       ),
                     );
+                    if (created == true && mounted) {
+                      setState(() {
+                        _selectedSegmentIndex = 2;
+                        _selectedBottomNavIndex = 1;
+                      });
+                      await _loadFolders();
+                    }
                   },
                 ),
-                
+
                 // Espace vide au centre pour le FAB
                 const SizedBox(width: 60),
-                
+
                 // Icône 3 - Espace vide (pour symétrie)
                 const SizedBox(width: 36),
-                
+
                 // Icône 4 - Paramètres
-                _buildBottomNavItem(
-                  icon: Icons.settings,
-                  index: 2,
-                  onPressed: () {
-                    setState(() {
-                      _selectedBottomNavIndex = 2;
-                    });
-                    print('Paramètres cliqué');
-                  },
-                ),
+                // _buildBottomNavItem(
+                //   icon: Icons.settings,
+                //   index: 2,
+                //   onPressed: () {
+                //     setState(() {
+                //       _selectedBottomNavIndex = 2;
+                //     });
+                //     print('Paramètres cliqué');
+                //   },
+                // ),
               ],
             ),
           ),
@@ -504,10 +700,10 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
     return Scaffold(
       // Fond blanc pur pour toute la page
       backgroundColor: const Color(0xFFFFFFFF),
-      
+
       // Évite que le clavier ne redimensionne la page
       resizeToAvoidBottomInset: false,
-      
+
       // Corps de la page avec SafeArea (seulement en haut, pas en bas)
       body: SafeArea(
         bottom: false, // Ne pas appliquer SafeArea en bas
@@ -515,18 +711,16 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
           children: [
             // ========== HEADER : AppBar personnalisée avec contrôle segmenté intégré ==========
             _buildAppBar(),
-            
+
             // ========== BODY : Contenu principal de la page ==========
-            Expanded(
-              child: _buildBody(),
-            ),
+            Expanded(child: _buildBody()),
           ],
         ),
       ),
-      
+
       // ========== FOOTER : BottomNavigationBar ==========
       bottomNavigationBar: _buildBottomNavigationBar(),
-      
+
       // ========== FLOATING ACTION BUTTON : Bouton central orange ==========
       floatingActionButton: Container(
         //creation du bouton orange
@@ -543,6 +737,7 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
             ),
           ],
         ),
+        // ===================================================
         child: FloatingActionButton(
           onPressed: _onAddPressed,
           backgroundColor: Colors.transparent,
@@ -554,7 +749,7 @@ class _HomePage3State extends State<HomePage3> with SingleTickerProviderStateMix
           ),
         ),
       ),
-      
+
       // Position du FAB au centre de la BottomNavigationBar
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
     );
